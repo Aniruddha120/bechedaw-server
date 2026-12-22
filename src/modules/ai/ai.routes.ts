@@ -58,7 +58,7 @@ router.post("/assistant", async (req: Request, res: Response): Promise<void> => 
     }
 
     const genAI = new GoogleGenerativeAI(env.geminiApiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-3.8-flash" });
 
     const systemPrompt = `You are "Bechedaw Assistant", the AI shopping assistant for Bechedaw.com, a trusted community buy & sell marketplace for pre-owned goods in Bangladesh.
 Rules:

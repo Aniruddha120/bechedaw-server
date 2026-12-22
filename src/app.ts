@@ -18,7 +18,11 @@ const app = express();
 
 app.use(
   cors({
-    origin: [env.clientUrl, "http://localhost:3000"],
+    origin: [
+      env.clientUrl,
+      "https://bechedaw-client-sable.vercel.app",
+      "http://localhost:3000",
+    ],
     credentials: true,
   })
 );
