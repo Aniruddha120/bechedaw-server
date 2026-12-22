@@ -27,6 +27,13 @@ app.use(
   })
 );
 
+// ponytail: tolerate duplicate slashes from misconfigured client API URLs (e.g. host//api/v1)
+app.use((req, _res, next) => {
+  const [path, ...query] = req.url.split("?");
+  req.url = path.replace(/\/{2,}/g, "/") + (query.length ? `?${query.join("?")}` : "");
+  next();
+});
+
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
 
