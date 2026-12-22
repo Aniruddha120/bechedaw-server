@@ -4,6 +4,7 @@ import { User } from "../../models/User";
 import { Listing } from "../../models/Listing";
 import { Notification } from "../../models/Notification";
 import { Review } from "../../models/Review";
+import { Payment } from "../../models/Payment";
 import { AuthenticatedRequest, requireApprovedSeller, requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -217,6 +218,9 @@ router.patch(
       }
 
       await order.save();
+      if (order.status === "refunded" || order.status === "cancelled") {
+        await Payment.updateMany({ orderId: order._id }, { status: "refunded" });
+      }
       res.json({ success: true, message: "Order status updated", order });
     } catch (error) {
       res.status(500).json({
