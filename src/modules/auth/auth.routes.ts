@@ -1,9 +1,11 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { User } from "../../models/User";
 import { auth } from "../../config/auth";
+import { env } from "../../config/env";
 import { AuthenticatedRequest, requireAuth } from "../../middleware/auth";
 
 const router = Router();
@@ -222,5 +224,107 @@ router.post(
     }
   }
 );
+
+// Google OAuth login
+function googleRedirectUri(req: Request) {
+  return `${req.protocol}://${req.get("host")}/api/v1/auth/google/callback`;
+}
+
+router.get("/google", (req: Request, res: Response): void => {
+  if (!env.googleClientId || !env.googleClientSecret) {
+    res.status(503).json({ success: false, message: "Google login is not configured" });
+    return;
+  }
+  const state = crypto.randomBytes(16).toString("hex");
+  res.setHeader(
+    "Set-Cookie",
+    `bechedaw_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`
+  );
+  const params = new URLSearchParams({
+    client_id: env.googleClientId,
+    redirect_uri: googleRedirectUri(req),
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+    prompt: "select_account",
+  });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+router.get("/google/callback", async (req: Request, res: Response): Promise<void> => {
+  const clientUrl = env.clientUrl;
+  try {
+    const { code, state, error } = req.query;
+    if (error || !code || typeof code !== "string") {
+      res.redirect(`${clientUrl}/login?authError=${encodeURIComponent("Google login cancelled")}`);
+      return;
+    }
+    const cookieHeader = req.headers.cookie || "";
+    const stateCookie = cookieHeader
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith("bechedaw_oauth_state="))
+      ?.split("=")[1];
+    if (!state || state !== stateCookie) {
+      res.redirect(`${clientUrl}/login?authError=${encodeURIComponent("Invalid OAuth state")}`);
+      return;
+    }
+
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: env.googleClientId,
+        client_secret: env.googleClientSecret,
+        redirect_uri: googleRedirectUri(req),
+        grant_type: "authorization_code",
+      }),
+    });
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenData.access_token) {
+      res.redirect(`${clientUrl}/login?authError=${encodeURIComponent("Google token exchange failed")}`);
+      return;
+    }
+
+    const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const profile = (await profileRes.json()) as {
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    if (!profile.email) {
+      res.redirect(`${clientUrl}/login?authError=${encodeURIComponent("Google account has no email")}`);
+      return;
+    }
+
+    let user = await User.findOne({ email: profile.email.toLowerCase() });
+    if (!user) {
+      user = await User.create({
+        name: profile.name || profile.email.split("@")[0],
+        email: profile.email.toLowerCase(),
+        profileImage:
+          profile.picture ||
+          "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&q=80",
+        role: "user",
+      });
+    }
+    if (user.isBanned) {
+      res.redirect(`${clientUrl}/login?authError=${encodeURIComponent("Your account has been banned")}`);
+      return;
+    }
+
+    const token = await signToken(user);
+    res.redirect(`${clientUrl}/login?token=${encodeURIComponent(token)}`);
+  } catch (error) {
+    res.redirect(
+      `${clientUrl}/login?authError=${encodeURIComponent(
+        error instanceof Error ? error.message : "Google login failed"
+      )}`
+    );
+  }
+});
 
 export default router;

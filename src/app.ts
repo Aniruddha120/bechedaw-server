@@ -16,6 +16,7 @@ import aiRoutes from "./modules/ai/ai.routes";
 import notificationsRoutes from "./modules/notifications/notifications.routes";
 
 const app = express();
+app.set("trust proxy", 1);
 
 app.use(
   cors({
