@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { User } from "../../models/User";
-import { env } from "../../config/env";
+import { auth } from "../../config/auth";
 import { AuthenticatedRequest, requireAuth } from "../../middleware/auth";
 
 const router = Router();
@@ -22,12 +22,18 @@ const registerSchema = z.object({
   businessDescription: z.string().optional(),
 });
 
-function signToken(user: { _id: unknown; email: string; role: string }) {
-  return jwt.sign(
-    { userId: String(user._id), email: user.email, role: user.role },
-    env.jwtSecret,
-    { expiresIn: "7d" }
-  );
+async function signToken(user: { _id: unknown; email: string; role: string }) {
+  const { token } = await auth.api.signJWT({
+    body: {
+      payload: {
+        sub: String(user._id),
+        userId: String(user._id),
+        email: user.email,
+        role: user.role,
+      },
+    },
+  });
+  return token;
 }
 
 router.post("/register", async (req: Request, res: Response): Promise<void> => {
@@ -66,7 +72,7 @@ router.post("/register", async (req: Request, res: Response): Promise<void> => {
       businessDescription: isSeller ? businessDescription || "" : "",
     });
 
-    const token = signToken(user);
+    const token = await signToken(user);
 
     res.status(201).json({
       success: true,
@@ -122,7 +128,7 @@ router.post("/login", async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const token = signToken(user);
+    const token = await signToken(user);
 
     res.json({
       success: true,

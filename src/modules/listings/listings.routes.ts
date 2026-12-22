@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Listing } from "../../models/Listing";
 import { Order } from "../../models/Order";
 import { Review } from "../../models/Review";
+import { Notification } from "../../models/Notification";
 import { AuthenticatedRequest, requireApprovedSeller, requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -132,16 +133,25 @@ router.get(
   requireRole("admin"),
   async (req: Request, res: Response): Promise<void> => {
     try {
-      const { status, search } = req.query;
+      const { status, search, sort = "newest" } = req.query;
       const query: Record<string, unknown> = {};
       if (status && typeof status === "string") query.status = status;
       if (search && typeof search === "string" && search.trim()) {
-        query.title = new RegExp(search.trim(), "i");
+        const regex = new RegExp(search.trim(), "i");
+        query.$or = [{ title: regex }, { description: regex }];
       }
+      const sortOption: Record<string, 1 | -1> =
+        sort === "price_asc"
+          ? { price: 1 }
+          : sort === "price_desc"
+          ? { price: -1 }
+          : sort === "oldest"
+          ? { createdAt: 1 }
+          : { createdAt: -1 };
       const listings = await Listing.find(query)
         .populate("categoryId", "name")
         .populate("sellerId", "name email businessName")
-        .sort({ createdAt: -1 });
+        .sort(sortOption);
       res.json({ success: true, listings });
     } catch (error) {
       res.status(500).json({
@@ -335,6 +345,15 @@ router.patch(
       if (!listing) {
         res.status(404).json({ success: false, message: "Listing not found" });
         return;
+      }
+      if (status === "approved" || status === "rejected") {
+        await Notification.create({
+          userId: listing.sellerId,
+          type: "listing",
+          title: status === "approved" ? "Listing approved" : "Listing rejected",
+          message: `Your listing "${listing.title}" was ${status} by admin.`,
+          link: "/dashboard/seller/listings",
+        });
       }
       res.json({ success: true, message: "Listing moderation updated", listing });
     } catch (error) {

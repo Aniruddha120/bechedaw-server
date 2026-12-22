@@ -57,6 +57,10 @@ export const auth = betterAuth({
       jwt: {
         expirationTime: "7d",
       },
+      jwks: {
+        // Plain key storage avoids decrypt failures when dev/prod share a DB with different secrets
+        disablePrivateKeyEncryption: true,
+      },
     }),
   ],
 });

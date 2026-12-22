@@ -1,6 +1,9 @@
 import { Router, Response } from "express";
 import { Order } from "../../models/Order";
+import { User } from "../../models/User";
 import { Listing } from "../../models/Listing";
+import { Notification } from "../../models/Notification";
+import { Review } from "../../models/Review";
 import { AuthenticatedRequest, requireApprovedSeller, requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -36,6 +39,14 @@ router.post("/", requireAuth, async (req: AuthenticatedRequest, res: Response): 
       status: "pending",
       paymentStatus: "unpaid",
       shippingAddress,
+    });
+
+    await Notification.create({
+      userId: listing.sellerId,
+      type: "order",
+      title: "New order placed",
+      message: `${req.user!.name} placed an order for "${listing.title}".`,
+      link: "/dashboard/seller/sales",
     });
 
     res.status(201).json({ success: true, message: "Order created", order });
@@ -96,9 +107,35 @@ router.get(
   "/admin/all",
   requireAuth,
   requireRole("admin"),
-  async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-      const orders = await Order.find()
+      const { search, status, paymentStatus, from, to } = req.query;
+      const query: Record<string, unknown> = {};
+      if (status && typeof status === "string") query.status = status;
+      if (paymentStatus && typeof paymentStatus === "string") query.paymentStatus = paymentStatus;
+      if (from || to) {
+        const dateFilter: Record<string, Date> = {};
+        if (from && typeof from === "string") dateFilter.$gte = new Date(from);
+        if (to && typeof to === "string") {
+          const end = new Date(to);
+          end.setHours(23, 59, 59, 999);
+          dateFilter.$lte = end;
+        }
+        query.createdAt = dateFilter;
+      }
+      if (search && typeof search === "string" && search.trim()) {
+        const term = search.trim();
+        const regex = new RegExp(term, "i");
+        const buyers = await User.find({
+          $or: [{ name: regex }, { email: regex }],
+        }).select("_id");
+        const orClauses: Record<string, unknown>[] = [
+          { buyerId: { $in: buyers.map((u) => u._id) } },
+        ];
+        if (/^[a-f\d]{24}$/i.test(term)) orClauses.push({ _id: term });
+        query.$or = orClauses;
+      }
+      const orders = await Order.find(query)
         .populate("listingId", "title price")
         .populate("buyerId", "name email")
         .populate("sellerId", "name email businessName")
@@ -135,7 +172,8 @@ router.get("/:id", requireAuth, async (req: AuthenticatedRequest, res: Response)
       return;
     }
 
-    res.json({ success: true, order });
+    const review = await Review.findOne({ orderId: order._id });
+    res.json({ success: true, order, review });
   } catch (error) {
     res.status(500).json({
       success: false,

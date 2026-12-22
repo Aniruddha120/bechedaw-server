@@ -5,6 +5,7 @@ import { env } from "../../config/env";
 import { Order } from "../../models/Order";
 import { Payment } from "../../models/Payment";
 import { Listing } from "../../models/Listing";
+import { Notification } from "../../models/Notification";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -130,6 +131,11 @@ router.post(
         return;
       }
 
+      if (String(order.buyerId) !== String(req.user!._id)) {
+        res.status(403).json({ success: false, message: "Forbidden: Not your order" });
+        return;
+      }
+
       if (order.paymentStatus === "paid") {
         res.json({ success: true, message: "Order already verified as paid", order });
         return;
@@ -163,6 +169,14 @@ router.post(
       await order.save();
 
       await Listing.findByIdAndUpdate(order.listingId, { status: "sold" });
+
+      await Notification.create({
+        userId: order.buyerId,
+        type: "payment",
+        title: "Payment successful",
+        message: `Your payment of ৳${order.amount.toLocaleString()} was successful. Order confirmed.`,
+        link: `/dashboard/user/orders/${order._id}`,
+      });
 
       res.json({ success: true, message: "Payment verified and order confirmed", order });
     } catch (error) {

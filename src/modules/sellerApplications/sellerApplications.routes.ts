@@ -1,6 +1,7 @@
 import { Router, Response } from "express";
 import { SellerApplication } from "../../models/SellerApplication";
 import { User } from "../../models/User";
+import { Notification } from "../../models/Notification";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -129,6 +130,17 @@ router.patch(
           businessDescription: application.businessDescription,
         });
       }
+
+      await Notification.create({
+        userId: application.userId,
+        type: "seller-application",
+        title: status === "approved" ? "Seller application approved" : "Seller application rejected",
+        message:
+          status === "approved"
+            ? "Your seller application was approved. You can now create listings."
+            : "Your seller application was rejected. You may submit a new application.",
+        link: status === "approved" ? "/dashboard/seller" : "/dashboard/user/become-seller",
+      });
 
       res.json({
         success: true,

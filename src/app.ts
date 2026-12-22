@@ -13,6 +13,7 @@ import sellerApplicationsRoutes from "./modules/sellerApplications/sellerApplica
 import analyticsRoutes from "./modules/analytics/analytics.routes";
 import adminRoutes from "./modules/admin/admin.routes";
 import aiRoutes from "./modules/ai/ai.routes";
+import notificationsRoutes from "./modules/notifications/notifications.routes";
 
 const app = express();
 
@@ -51,6 +52,7 @@ app.use("/api/v1/seller-applications", sellerApplicationsRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/ai", aiRoutes);
+app.use("/api/v1/notifications", notificationsRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });

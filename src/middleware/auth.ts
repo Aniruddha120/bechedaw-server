@@ -1,15 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import { env } from "../config/env";
+import { auth } from "../config/auth";
 import { User, IUser, UserRole } from "../models/User";
 
 export interface AuthenticatedRequest extends Request {
   user?: IUser;
 }
-
-const jwksUrl = new URL(`${env.betterAuthUrl}/api/auth/jwks`);
-const remoteJwks = createRemoteJWKSet(jwksUrl);
 
 export async function requireAuth(
   req: AuthenticatedRequest,
@@ -28,18 +25,34 @@ export async function requireAuth(
     let userId: string | undefined;
     let email: string | undefined;
 
+    // Verify BetterAuth-issued JWTs via the JWT plugin's JWKS first
     try {
-      const decoded = jwt.verify(token, env.jwtSecret) as {
+      const verified = await auth.api.verifyJWT({ body: { token } });
+      const payload = (verified?.payload ?? verified) as {
         userId?: string;
         sub?: string;
         email?: string;
-      };
-      userId = decoded.userId || decoded.sub;
-      email = decoded.email;
+      } | null;
+      if (payload) {
+        userId = payload.userId || payload.sub;
+        email = payload.email;
+      }
     } catch {
-      const { payload } = await jwtVerify(token, remoteJwks);
-      userId = typeof payload.sub === "string" ? payload.sub : undefined;
-      email = typeof payload.email === "string" ? payload.email : undefined;
+      // Fallback for legacy tokens signed with JWT_SECRET
+    }
+
+    if (!userId && !email) {
+      try {
+        const decoded = jwt.verify(token, env.jwtSecret) as {
+          userId?: string;
+          sub?: string;
+          email?: string;
+        };
+        userId = decoded.userId || decoded.sub;
+        email = decoded.email;
+      } catch {
+        throw new Error("Invalid token");
+      }
     }
 
     const user = userId

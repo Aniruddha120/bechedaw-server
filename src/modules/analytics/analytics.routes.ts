@@ -160,6 +160,8 @@ router.get(
         popularCategories,
         monthlyOrders,
         pendingApplications,
+        monthlyListings,
+        applicationTrends,
       ] = await Promise.all([
         User.countDocuments({ role: "user" }),
         User.countDocuments({ role: "seller" }),
@@ -205,6 +207,32 @@ router.get(
           { $project: { _id: 0, month: "$_id", orders: 1, revenue: 1 } },
         ]),
         SellerApplication.countDocuments({ status: "pending" }),
+        Listing.aggregate([
+          {
+            $group: {
+              _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+              listings: { $sum: 1 },
+              approved: {
+                $sum: { $cond: [{ $in: ["$status", ["approved", "active"]] }, 1, 0] },
+              },
+            },
+          },
+          { $sort: { _id: 1 } },
+          { $project: { _id: 0, month: "$_id", listings: 1, approved: 1 } },
+        ]),
+        SellerApplication.aggregate([
+          {
+            $group: {
+              _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+              total: { $sum: 1 },
+              approved: { $sum: { $cond: [{ $eq: ["$status", "approved"] }, 1, 0] } },
+              pending: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+              rejected: { $sum: { $cond: [{ $eq: ["$status", "rejected"] }, 1, 0] } },
+            },
+          },
+          { $sort: { _id: 1 } },
+          { $project: { _id: 0, month: "$_id", total: 1, approved: 1, pending: 1, rejected: 1 } },
+        ]),
       ]);
 
       const listingsByStatus = listingStatusDist.reduce<Record<string, number>>((acc, item) => {
@@ -228,6 +256,8 @@ router.get(
         },
         popularCategories,
         monthlyOrders,
+        monthlyListings,
+        applicationTrends,
       });
     } catch (error) {
       res.status(500).json({

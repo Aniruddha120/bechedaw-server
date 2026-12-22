@@ -1,5 +1,8 @@
 import { Router, Request, Response } from "express";
 import { User } from "../../models/User";
+import { Listing } from "../../models/Listing";
+import { Order } from "../../models/Order";
+import { Notification } from "../../models/Notification";
 import { requireAuth, requireRole } from "../../middleware/auth";
 
 const router = Router();
@@ -21,6 +24,28 @@ router.get("/users", async (req: Request, res: Response): Promise<void> => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch users",
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+
+// User details + their orders
+router.get("/users/:id", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      res.status(404).json({ success: false, message: "User not found" });
+      return;
+    }
+    const orders = await Order.find({ buyerId: user._id })
+      .populate("listingId", "title price")
+      .populate("sellerId", "name businessName")
+      .sort({ createdAt: -1 });
+    res.json({ success: true, user, orders });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch user details",
       error: error instanceof Error ? error.message : "Unknown error",
     });
   }
@@ -90,6 +115,31 @@ router.get("/sellers", async (req: Request, res: Response): Promise<void> => {
   }
 });
 
+// Seller details + their listings and sales
+router.get("/sellers/:id", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const seller = await User.findById(req.params.id);
+    if (!seller) {
+      res.status(404).json({ success: false, message: "Seller not found" });
+      return;
+    }
+    const [listings, sales] = await Promise.all([
+      Listing.find({ sellerId: seller._id }).sort({ createdAt: -1 }),
+      Order.find({ sellerId: seller._id })
+        .populate("listingId", "title price")
+        .populate("buyerId", "name email")
+        .sort({ createdAt: -1 }),
+    ]);
+    res.json({ success: true, seller, listings, sales });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch seller details",
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+
 // Approve / Reject / Suspend seller
 router.patch("/sellers/:id/status", async (req: Request, res: Response): Promise<void> => {
   try {
@@ -103,6 +153,19 @@ router.patch("/sellers/:id/status", async (req: Request, res: Response): Promise
       res.status(404).json({ success: false, message: "Seller not found" });
       return;
     }
+    if (sellerStatus === "approved" || sellerStatus === "rejected") {
+      await Notification.create({
+        userId: seller._id,
+        type: "seller-application",
+        title: sellerStatus === "approved" ? "Seller account approved" : "Seller account rejected",
+        message:
+          sellerStatus === "approved"
+            ? "Your seller account was approved by admin."
+            : "Your seller account was rejected by admin.",
+        link: sellerStatus === "approved" ? "/dashboard/seller" : "/dashboard/user",
+      });
+    }
+
     res.json({ success: true, message: "Seller status updated", seller });
   } catch (error) {
     res.status(500).json({
